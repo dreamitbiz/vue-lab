@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>로또 번호 뽑기 — Vue 3 실습</title>
+  <!-- Vue 3 전역 빌드 -->
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <style>
+    :root { --vue-green: #41b883; --vue-navy: #35495e; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 24px;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+      background: #f4f7f6; color: #2c3e50;
+      word-break: keep-all; overflow-wrap: break-word;
+      min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    }
+    .card {
+      background: #fff; border-radius: 16px; box-shadow: 0 4px 20px rgba(53,73,94,.12);
+      max-width: 520px; width: 100%; padding: 32px 28px; text-align: center;
+    }
+    h1 { color: var(--vue-navy); font-size: 1.5rem; margin: 0 0 4px; }
+    .subtitle { color: #7f8c9b; font-size: .9rem; margin: 0 0 20px; }
+    h2 { color: var(--vue-navy); font-size: 1.05rem; margin: 18px 0 10px; }
+    .balls { min-height: 56px; display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+    /* 공 하나: 번호 구간별 배경색은 컴포넌트의 computed가 정한다 */
+    .ball {
+      width: 52px; height: 52px; border-radius: 50%; line-height: 52px;
+      font-weight: 800; font-size: 1.15rem; color: #fff; text-align: center;
+      box-shadow: inset -3px -4px 6px rgba(0,0,0,.15);
+      animation: pop .35s ease-out; /* 공이 나타날 때 살짝 튀는 연출 */
+    }
+    @keyframes pop {
+      from { transform: scale(.3); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+    button {
+      margin-top: 20px; padding: 12px 28px; font-size: 1rem; font-weight: 700; cursor: pointer;
+      background: var(--vue-green); color: #fff; border: none; border-radius: 10px;
+    }
+    button:hover { background: #369e6f; }
+    .hint { color: #7f8c9b; font-size: .85rem; margin-top: 10px; min-height: 1.3em; }
+    .links {
+      margin-top: 24px; padding-top: 16px; border-top: 1px solid #eef2f1;
+      display: flex; justify-content: space-between; font-size: .85rem;
+    }
+    .links a { color: var(--vue-green); text-decoration: none; font-weight: 600; }
+    .links a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <!--
+    ══════════════════════════════════════════════════════════
+    로또 번호 뽑기 — 이 게임에서 배우는 것
+    ──────────────────────────────────────────────────────────
+    1. 셔플 알고리즘   : 45개 번호를 섞어 앞 6개 + 보너스 1개 뽑기
+    2. setTimeout 연출 : 1초 간격으로 공이 하나씩 나타나는 순차 표시
+    3. 자식 컴포넌트   : lotto-ball에 props로 번호를 내려주기
+    4. computed 스타일 : 번호 구간(1~10, 11~20…)별로 공 색을 계산
+    5. 타이머 정리     : 예약한 setTimeout들을 배열로 관리하고 해제
+    ══════════════════════════════════════════════════════════
+  -->
+  <div id="app" class="card">
+    <h1>로또 번호 뽑기</h1>
+    <p class="subtitle">Vue 3 실습 6단계 — 순차 연출과 자식 컴포넌트 (45개 중 6개 + 보너스)</p>
+
+    <h2>당첨 번호</h2>
+    <div class="balls">
+      <!-- winBalls 배열에 번호가 push될 때마다 공이 하나씩 늘어난다 -->
+      <lotto-ball v-for="ball in winBalls" :key="ball" :number="ball"></lotto-ball>
+    </div>
+
+    <h2>보너스 번호</h2>
+    <div class="balls">
+      <!-- v-if: bonus가 null이 아닐 때만 공을 그린다 -->
+      <lotto-ball v-if="bonus" :number="bonus"></lotto-ball>
+    </div>
+
+    <!-- 7개가 모두 공개된 뒤에만 다시 뽑기 버튼 등장 -->
+    <button v-if="redo" @click="onClickRedo">한 번 더 뽑기</button>
+    <div class="hint">{{ redo ? '' : '공을 하나씩 뽑고 있어요. 잠시 기다려 주세요…' }}</div>
+
+    <div class="links">
+      <a href="index.html">← 게임 목록</a>
+      <a href="https://vue.dreamitbiz.com" target="_blank" rel="noopener">Vue.js 완전 입문 ↗</a>
+    </div>
+  </div>
+
+  <script>
+    const { createApp, ref, computed, onMounted, onBeforeUnmount } = Vue;
+
+    // ── 번호 생성: 1~45를 전부 섞은 뒤 잘라 쓴다 ──────────
+    function getWinNumbers() {
+      // Array(45).fill()로 빈 배열을 만들고 map으로 1~45 채우기
+      const candidates = Array(45).fill().map((v, i) => i + 1);
+      const shuffle = [];
+      // 후보에서 하나씩 무작위로 빼서 옮기면 완전히 섞인 배열이 된다
+      while (candidates.length > 0) {
+        shuffle.push(candidates.splice(Math.floor(Math.random() * candidates.length), 1)[0]);
+      }
+      const winNumbers = shuffle.slice(0, 6).sort((a, b) => a - b); // 앞 6개를 오름차순 정렬
+      const bonusNumber = shuffle[6];                               // 7번째가 보너스
+      return [...winNumbers, bonusNumber]; // 총 7개 반환
+    }
+
+    const app = createApp({
+      setup() {
+        const winNumbers = ref(getWinNumbers()); // 이번 회차 번호 7개 (내부 보관)
+        const winBalls = ref([]);                // 화면에 공개된 당첨 공들
+        const bonus = ref(null);                 // 공개된 보너스 공
+        const redo = ref(false);                 // 다시 뽑기 버튼 표시 여부
+
+        let timeoutIds = []; // 예약한 setTimeout id 모음 (화면과 무관하므로 일반 배열)
+
+        // ── 순차 연출: i번째 공을 (i+1)초 뒤에 공개하도록 예약 ──
+        function showBalls() {
+          for (let i = 0; i < 6; i += 1) {
+            timeoutIds.push(setTimeout(() => {
+              winBalls.value.push(winNumbers.value[i]); // push → 화면에 공 추가
+            }, (i + 1) * 1000)); // 1초, 2초, … 6초 뒤
+          }
+          // 7초 뒤 보너스 공개 + 다시 뽑기 버튼 등장
+          timeoutIds.push(setTimeout(() => {
+            bonus.value = winNumbers.value[6];
+            redo.value = true;
+          }, 7000));
+        }
+
+        // 다시 뽑기: 상태를 전부 초기화하고 연출을 다시 시작
+        function onClickRedo() {
+          winNumbers.value = getWinNumbers();
+          winBalls.value = [];
+          bonus.value = null;
+          redo.value = false;
+          timeoutIds = [];
+          showBalls();
+        }
+
+        onMounted(() => showBalls()); // 페이지가 뜨자마자 첫 추첨 시작
+        onBeforeUnmount(() => {
+          timeoutIds.forEach((id) => clearTimeout(id)); // 남은 예약 정리
+        });
+
+        return { winBalls, bonus, redo, onClickRedo };
+      }
+    });
+
+    // ── 자식 컴포넌트: 공 하나 ──────────────────────────────
+    // 번호를 props로 받아, 번호 구간에 따라 배경색을 computed로 계산한다
+    app.component('lotto-ball', {
+      props: { number: { type: Number, required: true } },
+      template: `<div class="ball" :style="styleObject">{{ number }}</div>`,
+      setup(props) {
+        // computed를 쓰는 이유: props.number에서 파생되는 값이라
+        // 번호가 바뀌면 자동으로 다시 계산되고, 안 바뀌면 캐시를 재사용한다
+        const styleObject = computed(() => {
+          let background;
+          if (props.number <= 10) background = '#f2b90c';      // 1~10: 노랑
+          else if (props.number <= 20) background = '#41b883'; // 11~20: Vue 그린
+          else if (props.number <= 30) background = '#e74c3c'; // 21~30: 빨강
+          else if (props.number <= 40) background = '#7f8c9b'; // 31~40: 회색
+          else background = '#35495e';                         // 41~45: Vue 남색
+          return { background };
+        });
+        return { styleObject };
+      }
+    });
+
+    app.mount('#app');
+  </script>
+</body>
+</html>

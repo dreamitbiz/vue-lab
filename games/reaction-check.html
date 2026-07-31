@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>반응속도 체크 — Vue 3 실습</title>
+  <!-- Vue 3 전역 빌드 -->
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <style>
+    :root { --vue-green: #41b883; --vue-navy: #35495e; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 24px;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+      background: #f4f7f6; color: #2c3e50;
+      word-break: keep-all; overflow-wrap: break-word;
+      min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    }
+    .card {
+      background: #fff; border-radius: 16px; box-shadow: 0 4px 20px rgba(53,73,94,.12);
+      max-width: 520px; width: 100%; padding: 32px 28px; text-align: center;
+    }
+    h1 { color: var(--vue-navy); font-size: 1.5rem; margin: 0 0 4px; }
+    .subtitle { color: #7f8c9b; font-size: .9rem; margin: 0 0 20px; }
+    /* 클릭 판: 상태(state) 클래스에 따라 색이 바뀐다 */
+    #screen {
+      border-radius: 14px; height: 220px; cursor: pointer; user-select: none;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.15rem; font-weight: 700; color: #fff; padding: 16px;
+      transition: background-color .15s;
+    }
+    #screen.waiting { background: var(--vue-navy); }   /* 대기: 남색 */
+    #screen.ready { background: #e74c3c; }             /* 준비: 빨강 (아직 클릭 금지) */
+    #screen.now { background: var(--vue-green); }      /* 지금: 초록 (클릭!) */
+    .stats { margin-top: 18px; font-size: 1rem; }
+    .stats strong { color: var(--vue-green); font-size: 1.2rem; }
+    .records { color: #7f8c9b; font-size: .85rem; margin-top: 6px; }
+    button {
+      margin-top: 14px; padding: 10px 22px; font-size: .95rem; font-weight: 700; cursor: pointer;
+      background: var(--vue-navy); color: #fff; border: none; border-radius: 10px;
+    }
+    button:hover { background: #2a3b4d; }
+    .links {
+      margin-top: 24px; padding-top: 16px; border-top: 1px solid #eef2f1;
+      display: flex; justify-content: space-between; font-size: .85rem;
+    }
+    .links a { color: var(--vue-green); text-decoration: none; font-weight: 600; }
+    .links a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <!--
+    ══════════════════════════════════════════════════════════
+    반응속도 체크 — 이 게임에서 배우는 것
+    ──────────────────────────────────────────────────────────
+    1. 상태 머신      : waiting → ready → now 3단계 상태로 화면 제어
+    2. :class 바인딩  : 상태 값에 따라 CSS 클래스(색)를 동적으로 적용
+    3. setTimeout     : 랜덤 지연 후 상태 전환 + 성급 클릭 시 취소(clearTimeout)
+    4. computed       : 기록 배열에서 평균·최고 기록을 자동 계산 (캐싱)
+    5. onBeforeUnmount: 타이머 정리로 메모리 누수 방지 (생명주기 훅)
+    ══════════════════════════════════════════════════════════
+
+    규칙: 판을 클릭해 시작 → 빨간색 동안 기다리기 → 초록색이 되는 순간 클릭!
+    빨간색일 때 미리 클릭하면 성급한 클릭으로 처리되어 처음으로 돌아간다.
+  -->
+  <div id="app" class="card">
+    <h1>반응속도 체크</h1>
+    <p class="subtitle">Vue 3 실습 4단계 — 상태 머신과 computed</p>
+
+    <!-- :class="state" → state 값(waiting/ready/now)이 곧 CSS 클래스가 된다 -->
+    <div id="screen" :class="state" @click="onClickScreen">{{ message }}</div>
+
+    <!-- v-if: 기록이 하나라도 있을 때만 통계 영역을 그린다 -->
+    <template v-if="records.length">
+      <div class="stats">
+        평균 반응속도 <strong>{{ average }}ms</strong> · 최고 기록 <strong>{{ best }}ms</strong>
+      </div>
+      <div class="records">기록 {{ records.length }}회: {{ records.join('ms, ') }}ms</div>
+      <button @click="onReset">기록 초기화</button>
+    </template>
+
+    <div class="links">
+      <a href="index.html">← 게임 목록</a>
+      <a href="https://vue.dreamitbiz.com" target="_blank" rel="noopener">Vue.js 완전 입문 ↗</a>
+    </div>
+  </div>
+
+  <script>
+    const { createApp, ref, computed, onBeforeUnmount } = Vue;
+
+    createApp({
+      setup() {
+        // ── 상태 ───────────────────────────────────────────
+        const state = ref('waiting');                 // waiting | ready | now (상태 머신)
+        const message = ref('여기를 클릭해서 시작해 주세요');
+        const records = ref([]);                      // 반응속도 기록(ms) 배열
+
+        // 화면에 안 보이는 값(타이머 id, 시작 시각)은 반응형일 필요가 없다
+        // → ref 없이 일반 변수로 두는 것이 Composition API의 좋은 습관
+        let startTime = 0;
+        let timeoutId = null;
+
+        // ── computed: 기록 배열이 바뀔 때만 다시 계산된다 ──
+        const average = computed(() => {
+          if (!records.value.length) return 0;
+          // reduce로 전부 더한 뒤 개수로 나눠 평균 (소수점 반올림)
+          return Math.round(records.value.reduce((a, c) => a + c, 0) / records.value.length);
+        });
+        const best = computed(() => (records.value.length ? Math.min(...records.value) : 0));
+
+        // ── 클릭 한 번으로 3가지 상태를 모두 처리 ──────────
+        function onClickScreen() {
+          if (state.value === 'waiting') {
+            // 시작: 빨간 준비 화면으로 바꾸고, 2~3초 뒤 초록으로 전환 예약
+            state.value = 'ready';
+            message.value = '초록색이 되면 클릭해 주세요!';
+            timeoutId = setTimeout(() => {
+              state.value = 'now';
+              message.value = '지금 클릭!';
+              startTime = Date.now(); // 초록이 된 순간부터 시간 측정
+            }, Math.floor(Math.random() * 1000) + 2000); // 2000~2999ms 랜덤 대기
+          } else if (state.value === 'ready') {
+            // 성급한 클릭: 예약해 둔 초록 전환을 취소하고 처음으로
+            clearTimeout(timeoutId);
+            state.value = 'waiting';
+            message.value = '너무 성급했어요! 초록색이 된 다음에 클릭해 주세요.';
+          } else if (state.value === 'now') {
+            // 정상 클릭: 걸린 시간을 기록하고 처음으로
+            const elapsed = Date.now() - startTime;
+            records.value.push(elapsed); // push만 해도 computed와 화면이 자동 갱신
+            state.value = 'waiting';
+            message.value = `${elapsed}ms! 다시 클릭하면 한 번 더 잴 수 있어요.`;
+          }
+        }
+
+        function onReset() {
+          records.value = [];
+        }
+
+        // 페이지(컴포넌트)가 사라질 때 대기 중인 타이머 정리 — 메모리 누수 방지
+        onBeforeUnmount(() => {
+          clearTimeout(timeoutId);
+        });
+
+        return { state, message, records, average, best, onClickScreen, onReset };
+      }
+    }).mount('#app');
+  </script>
+</body>
+</html>

@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>가위바위보 — Vue 3 실습</title>
+  <!-- Vue 3 전역 빌드 -->
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <style>
+    :root { --vue-green: #41b883; --vue-navy: #35495e; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 24px;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+      background: #f4f7f6; color: #2c3e50;
+      word-break: keep-all; overflow-wrap: break-word;
+      min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    }
+    .card {
+      background: #fff; border-radius: 16px; box-shadow: 0 4px 20px rgba(53,73,94,.12);
+      max-width: 480px; width: 100%; padding: 32px 28px; text-align: center;
+    }
+    h1 { color: var(--vue-navy); font-size: 1.5rem; margin: 0 0 4px; }
+    .subtitle { color: #7f8c9b; font-size: .9rem; margin: 0 0 20px; }
+    .computer {
+      font-size: 5rem; line-height: 1.3; height: 7rem;
+      display: flex; align-items: center; justify-content: center;
+      background: #f7faf9; border-radius: 14px; user-select: none;
+    }
+    .computer-label { color: #7f8c9b; font-size: .8rem; margin: 6px 0 16px; }
+    .hands { display: flex; gap: 10px; justify-content: center; }
+    .hands button {
+      flex: 1; padding: 14px 8px; font-size: 1.6rem; cursor: pointer;
+      background: #fff; border: 2px solid #dfe8e4; border-radius: 12px; transition: all .15s;
+    }
+    .hands button span { display: block; font-size: .8rem; font-weight: 700; color: var(--vue-navy); margin-top: 4px; }
+    .hands button:hover:not(:disabled) { border-color: var(--vue-green); transform: translateY(-2px); }
+    .hands button:disabled { opacity: .45; cursor: not-allowed; }
+    .result { min-height: 1.6em; margin-top: 16px; font-size: 1.15rem; font-weight: 800; }
+    .result.win { color: var(--vue-green); }
+    .result.lose { color: #e74c3c; }
+    .result.draw { color: #7f8c9b; }
+    .record { margin-top: 8px; color: var(--vue-navy); font-weight: 700; }
+    .record small { display: block; font-weight: 400; color: #7f8c9b; margin-top: 2px; }
+    .links {
+      margin-top: 24px; padding-top: 16px; border-top: 1px solid #eef2f1;
+      display: flex; justify-content: space-between; font-size: .85rem;
+    }
+    .links a { color: var(--vue-green); text-decoration: none; font-weight: 600; }
+    .links a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <!--
+    ══════════════════════════════════════════════════════════
+    가위바위보 — 이 게임에서 배우는 것
+    ──────────────────────────────────────────────────────────
+    1. setInterval    : 0.1초마다 컴퓨터 손 모양을 돌리는 애니메이션
+    2. onMounted      : 화면이 나타난 직후에 애니메이션 시작 (생명주기 훅)
+    3. onBeforeUnmount: 화면이 사라질 때 setInterval 정리 (메모리 누수 방지)
+    4. computed 전적  : 승·무·패 기록에서 전적 문구와 점수를 자동 계산
+    5. 승패 판정 공식 : 가위=1, 바위=0, 보=-1 점수 차이로 3줄이면 끝!
+    ══════════════════════════════════════════════════════════
+
+    판정 원리: 나(myScore) - 컴퓨터(cpuScore) 차이(diff)가
+    0이면 무승부, -1 또는 2면 승리, 나머지(1, -2)면 패배.
+    (가위1·바위0·보-1 로 점수를 매기면 이 공식이 항상 성립한다)
+  -->
+  <div id="app" class="card">
+    <h1>가위바위보</h1>
+    <p class="subtitle">Vue 3 실습 5단계 — setInterval 애니메이션과 computed 전적</p>
+
+    <!-- 컴퓨터 손: interval이 도는 동안 0.1초마다 바뀐다 -->
+    <div class="computer">{{ handEmoji[computerHand] }}</div>
+    <div class="computer-label">컴퓨터의 손 — 원하는 순간에 아래 버튼을 눌러 주세요</div>
+
+    <!-- 낼 손 선택: 판정 중(잠금)에는 비활성화 -->
+    <div class="hands">
+      <button @click="onClickHand('scissors')" :disabled="locked">✌️<span>가위</span></button>
+      <button @click="onClickHand('rock')" :disabled="locked">✊<span>바위</span></button>
+      <button @click="onClickHand('paper')" :disabled="locked">🖐️<span>보</span></button>
+    </div>
+
+    <div class="result" :class="resultClass">{{ result }}</div>
+
+    <!-- 전적: computed가 승/무/패 ref들을 조합해 자동으로 만들어 준다 -->
+    <div class="record">
+      {{ record }}
+      <small>현재 점수: {{ score }}점 (이기면 +1, 지면 -1)</small>
+    </div>
+
+    <div class="links">
+      <a href="index.html">← 게임 목록</a>
+      <a href="https://vue.dreamitbiz.com" target="_blank" rel="noopener">Vue.js 완전 입문 ↗</a>
+    </div>
+  </div>
+
+  <script>
+    const { createApp, ref, computed, onMounted, onBeforeUnmount } = Vue;
+
+    createApp({
+      setup() {
+        // ── 게임 상수: 화면에 반응할 필요가 없는 값은 일반 상수로 ──
+        const HANDS = ['scissors', 'rock', 'paper'];          // 손 순환 순서
+        const handEmoji = { scissors: '✌️', rock: '✊', paper: '🖐️' };
+        const handName = { scissors: '가위', rock: '바위', paper: '보' };
+        const scores = { scissors: 1, rock: 0, paper: -1 };   // 승패 공식용 점수
+
+        // ── 상태 ───────────────────────────────────────────
+        const computerHand = ref('rock'); // 지금 화면에 보이는 컴퓨터 손
+        const result = ref('');           // 이번 판 결과 문구
+        const resultClass = ref('');      // 결과 색상 클래스 (win/lose/draw)
+        const score = ref(0);             // 누적 점수
+        const wins = ref(0);              // 승
+        const draws = ref(0);             // 무
+        const losses = ref(0);            // 패
+        const locked = ref(false);        // 판정 직후 1초간 버튼 잠금
+
+        let intervalId = null; // 타이머 id는 화면과 무관하므로 일반 변수
+
+        // ── computed 전적: 승·무·패가 바뀔 때마다 자동 재계산 ──
+        const record = computed(() => `전적 ${wins.value}승 ${draws.value}무 ${losses.value}패`);
+
+        // 0.1초마다 컴퓨터 손을 다음 것으로 돌린다 (룰렛 연출)
+        function spin() {
+          intervalId = setInterval(() => {
+            const next = (HANDS.indexOf(computerHand.value) + 1) % HANDS.length;
+            computerHand.value = HANDS[next];
+          }, 100);
+        }
+
+        function onClickHand(mine) {
+          if (locked.value) return;
+          clearInterval(intervalId); // 룰렛을 멈춰서 컴퓨터 손 확정
+          locked.value = true;
+
+          const cpu = computerHand.value;
+          const diff = scores[mine] - scores[cpu]; // 승패 공식의 핵심
+
+          if (diff === 0) {
+            result.value = `${handName[cpu]}로 비겼어요!`;
+            resultClass.value = 'draw';
+            draws.value += 1;
+          } else if ([-1, 2].includes(diff)) {
+            result.value = `${handName[mine]}(으)로 이겼어요! 🎉`;
+            resultClass.value = 'win';
+            wins.value += 1;
+            score.value += 1;
+          } else {
+            result.value = `${handName[cpu]}에 졌어요. 다시 도전해 주세요!`;
+            resultClass.value = 'lose';
+            losses.value += 1;
+            score.value -= 1;
+          }
+
+          // 1초 동안 결과를 보여준 뒤 룰렛 재시작
+          setTimeout(() => {
+            locked.value = false;
+            spin();
+          }, 1000);
+        }
+
+        // ── 생명주기 훅 ─────────────────────────────────────
+        onMounted(() => spin());                       // 화면이 뜨면 룰렛 시작
+        onBeforeUnmount(() => clearInterval(intervalId)); // 떠날 때 타이머 정리
+
+        return { handEmoji, computerHand, result, resultClass, score, record, locked, onClickHand };
+      }
+    }).mount('#app');
+  </script>
+</body>
+</html>

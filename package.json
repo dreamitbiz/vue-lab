@@ -1,0 +1,21 @@
+{
+  "name": "vue-lab-library",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Vue.js 완전 입문 — 3부 실전 프로젝트 완성 예시 (미니 도서관)",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "pinia": "^3.0.1",
+    "vue": "^3.5.13",
+    "vue-router": "^4.5.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.2.1",
+    "vite": "^6.0.5"
+  }
+}

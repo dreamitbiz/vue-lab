@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>구구단 게임 — Vue 3 실습</title>
+  <!-- Vue 3 전역 빌드: 빌드 도구 없이 script 태그로 바로 사용. 전역 객체 Vue가 생긴다. -->
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <style>
+    :root { --vue-green: #41b883; --vue-navy: #35495e; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 24px;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+      background: #f4f7f6; color: #2c3e50;
+      word-break: keep-all; overflow-wrap: break-word; /* 한국어 어절 단위 줄바꿈 표준 */
+      min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    }
+    .card {
+      background: #fff; border-radius: 16px; box-shadow: 0 4px 20px rgba(53,73,94,.12);
+      max-width: 480px; width: 100%; padding: 32px 28px; text-align: center;
+    }
+    h1 { color: var(--vue-navy); font-size: 1.5rem; margin: 0 0 4px; }
+    .subtitle { color: #7f8c9b; font-size: .9rem; margin: 0 0 24px; }
+    .question { font-size: 2rem; font-weight: 800; color: var(--vue-navy); margin: 16px 0; }
+    .question strong { color: var(--vue-green); }
+    form { display: flex; gap: 8px; justify-content: center; margin: 16px 0; }
+    input {
+      width: 120px; padding: 12px 14px; font-size: 1.1rem; text-align: center;
+      border: 2px solid #dfe8e4; border-radius: 10px; outline: none;
+    }
+    input:focus { border-color: var(--vue-green); }
+    button {
+      padding: 12px 20px; font-size: 1rem; font-weight: 700; cursor: pointer;
+      background: var(--vue-green); color: #fff; border: none; border-radius: 10px;
+    }
+    button:hover { background: #369e6f; }
+    .result { min-height: 1.6em; font-size: 1.1rem; font-weight: 700; }
+    .result.ok { color: var(--vue-green); }
+    .result.no { color: #e74c3c; }
+    .score { color: #7f8c9b; font-size: .9rem; margin-top: 8px; }
+    .links {
+      margin-top: 28px; padding-top: 16px; border-top: 1px solid #eef2f1;
+      display: flex; justify-content: space-between; font-size: .85rem;
+    }
+    .links a { color: var(--vue-green); text-decoration: none; font-weight: 600; }
+    .links a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <!--
+    ══════════════════════════════════════════════════════════
+    구구단 게임 — 이 게임에서 배우는 것
+    ──────────────────────────────────────────────────────────
+    1. ref()            : 반응형 상태 만들기 (값이 바뀌면 화면이 자동 갱신)
+    2. v-model          : 입력창과 자바스크립트 값의 양방향 연결
+    3. @submit.prevent  : 폼 제출 이벤트 + 새로고침 방지 수식어
+    4. 템플릿 ref       : DOM 요소(입력창)에 직접 접근해 포커스 주기
+    5. {{ 보간법 }}     : 상태 값을 화면에 출력하기
+    ══════════════════════════════════════════════════════════
+  -->
+  <div id="app" class="card">
+    <h1>구구단 게임</h1>
+    <p class="subtitle">Vue 3 실습 1단계 — ref와 v-model</p>
+
+    <!-- first, second는 ref지만 템플릿에서는 .value 없이 그대로 쓴다 (자동 언래핑) -->
+    <div class="question"><strong>{{ first }}</strong> 곱하기 <strong>{{ second }}</strong> 는?</div>
+
+    <!-- @submit.prevent = v-on:submit + event.preventDefault() 를 한 번에 -->
+    <form @submit.prevent="onSubmit">
+      <!-- ref="answer" : 아래 setup()의 answer 변수와 이름이 같으면 DOM이 자동 연결됨 -->
+      <input type="number" ref="answer" v-model="value" placeholder="정답" aria-label="정답 입력">
+      <button type="submit">입력</button>
+    </form>
+
+    <!-- :class로 정답/오답에 따라 색상 클래스를 동적으로 바꾼다 -->
+    <div class="result" :class="resultClass">{{ result }}</div>
+    <div class="score">맞힌 문제: {{ correctCount }}개</div>
+
+    <div class="links">
+      <a href="index.html">← 게임 목록</a>
+      <a href="https://vue.dreamitbiz.com" target="_blank" rel="noopener">Vue.js 완전 입문 ↗</a>
+    </div>
+  </div>
+
+  <script>
+    const { createApp, ref } = Vue; // 전역 Vue 객체에서 필요한 API만 꺼내 쓴다
+
+    createApp({
+      setup() {
+        // ── 상태(반응형 데이터) ──────────────────────────────
+        // ref(초기값) → 값이 바뀌면 화면이 자동으로 다시 그려진다.
+        // 스크립트에서는 반드시 .value로 읽고 쓴다 (템플릿에서는 생략).
+        const first = ref(Math.ceil(Math.random() * 9));  // 1~9 곱셈 앞자리
+        const second = ref(Math.ceil(Math.random() * 9)); // 1~9 곱셈 뒷자리
+        const value = ref('');        // 입력창과 v-model로 연결된 값
+        const result = ref('');       // 정답/오답 안내 문구
+        const resultClass = ref('');  // 결과 색상용 CSS 클래스 (ok/no)
+        const correctCount = ref(0);  // 맞힌 문제 수 누적
+        const answer = ref(null);     // 템플릿의 ref="answer" 입력창 DOM이 여기 담긴다
+
+        // ── 메서드 ──────────────────────────────────────────
+        function onSubmit() {
+          // v-model 값은 문자열이므로 parseInt로 숫자로 바꿔 비교한다
+          if (first.value * second.value === parseInt(value.value)) {
+            result.value = '정답이에요! 다음 문제로 넘어갈게요.';
+            resultClass.value = 'ok';
+            correctCount.value += 1;
+            // 정답이면 새 문제 출제
+            first.value = Math.ceil(Math.random() * 9);
+            second.value = Math.ceil(Math.random() * 9);
+          } else {
+            result.value = '땡! 다시 시도해 주세요.';
+            resultClass.value = 'no';
+          }
+          value.value = '';       // 입력창 비우기
+          answer.value.focus();   // 입력창에 다시 포커스 (템플릿 ref 활용)
+        }
+
+        // setup()에서 return한 것만 템플릿에서 쓸 수 있다
+        return { first, second, value, result, resultClass, correctCount, answer, onSubmit };
+      }
+    }).mount('#app'); // #app 요소에 Vue 앱을 붙인다
+  </script>
+</body>
+</html>

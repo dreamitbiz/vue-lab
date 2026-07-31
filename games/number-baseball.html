@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>숫자야구 — Vue 3 실습</title>
+  <!-- Vue 3 전역 빌드 -->
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <style>
+    :root { --vue-green: #41b883; --vue-navy: #35495e; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 24px;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+      background: #f4f7f6; color: #2c3e50;
+      word-break: keep-all; overflow-wrap: break-word;
+      min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    }
+    .card {
+      background: #fff; border-radius: 16px; box-shadow: 0 4px 20px rgba(53,73,94,.12);
+      max-width: 520px; width: 100%; padding: 32px 28px; text-align: center;
+    }
+    h1 { color: var(--vue-navy); font-size: 1.5rem; margin: 0 0 4px; }
+    .subtitle { color: #7f8c9b; font-size: .9rem; margin: 0 0 20px; }
+    .status { font-size: 1.05rem; font-weight: 700; min-height: 1.5em; margin-bottom: 4px; }
+    .status.win { color: var(--vue-green); }
+    .status.lose { color: #e74c3c; }
+    .tries-left { color: #7f8c9b; font-size: .85rem; margin-bottom: 14px; }
+    form { display: flex; gap: 8px; justify-content: center; margin-bottom: 8px; }
+    input {
+      width: 160px; padding: 12px 14px; font-size: 1.2rem; text-align: center; letter-spacing: .3em;
+      border: 2px solid #dfe8e4; border-radius: 10px; outline: none;
+    }
+    input:focus { border-color: var(--vue-green); }
+    button {
+      padding: 12px 20px; font-size: 1rem; font-weight: 700; cursor: pointer;
+      background: var(--vue-green); color: #fff; border: none; border-radius: 10px;
+    }
+    button:hover { background: #369e6f; }
+    button:disabled { background: #b9cdc4; cursor: not-allowed; }
+    .warn { color: #e67e22; font-size: .85rem; min-height: 1.3em; }
+    ul.log { list-style: none; padding: 0; margin: 16px 0 0; text-align: left; }
+    ul.log li {
+      display: flex; justify-content: space-between; gap: 12px;
+      padding: 8px 14px; border-radius: 8px; margin-bottom: 6px;
+      background: #f7faf9; font-size: .95rem;
+    }
+    ul.log li .guess { font-weight: 800; color: var(--vue-navy); letter-spacing: .15em; }
+    .restart {
+      margin-top: 14px; background: var(--vue-navy);
+    }
+    .restart:hover { background: #2a3b4d; }
+    .links {
+      margin-top: 24px; padding-top: 16px; border-top: 1px solid #eef2f1;
+      display: flex; justify-content: space-between; font-size: .85rem;
+    }
+    .links a { color: var(--vue-green); text-decoration: none; font-weight: 600; }
+    .links a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <!--
+    ══════════════════════════════════════════════════════════
+    숫자야구 — 이 게임에서 배우는 것
+    ──────────────────────────────────────────────────────────
+    1. 배열 상태     : ref([])에 시도 기록을 쌓고 v-for로 그리기
+    2. v-for + :key  : 목록 렌더링과 key의 의미
+    3. 판정 알고리즘 : 스트라이크(자리+숫자)·볼(숫자만) 세는 반복문
+    4. 입력 검증     : 4자리·중복 없음·1~9만 허용을 코드로 지키기
+    5. 게임 상태 관리: 진행 중 / 승리 / 패배(10회 소진) 분기
+    ══════════════════════════════════════════════════════════
+
+    규칙: 컴퓨터가 1~9 중 서로 다른 숫자 4개를 순서 있게 뽑는다.
+    - 스트라이크: 숫자와 자리가 모두 맞음
+    - 볼: 숫자는 있는데 자리가 다름
+    - 10번 안에 4스트라이크를 만들면 승리!
+  -->
+  <div id="app" class="card">
+    <h1>숫자야구</h1>
+    <p class="subtitle">Vue 3 실습 3단계 — 배열 상태와 v-for (1~9 서로 다른 숫자 4개)</p>
+
+    <div class="status" :class="statusClass">{{ result }}</div>
+    <div class="tries-left">남은 기회: {{ 10 - tries.length }}회 / 10회</div>
+
+    <form @submit.prevent="onSubmit">
+      <!-- inputmode="numeric": 모바일에서 숫자 키패드가 뜨게 함 -->
+      <input ref="answerInput" v-model="value" maxlength="4" inputmode="numeric"
+             placeholder="4자리" aria-label="네 자리 숫자 입력" :disabled="gameOver">
+      <button type="submit" :disabled="gameOver">입력</button>
+    </form>
+    <div class="warn">{{ warning }}</div>
+
+    <!-- 시도 기록: 배열에 push할 때마다 화면에 자동으로 줄이 추가된다 -->
+    <ul class="log">
+      <li v-for="(t, i) in tries" :key="i">
+        <span class="guess">{{ t.guess }}</span>
+        <span>{{ t.verdict }}</span>
+      </li>
+    </ul>
+
+    <!-- v-if: 게임이 끝났을 때만 다시하기 버튼을 그린다 -->
+    <button v-if="gameOver" class="restart" @click="restart">다시 시작하기</button>
+
+    <div class="links">
+      <a href="index.html">← 게임 목록</a>
+      <a href="https://vue.dreamitbiz.com" target="_blank" rel="noopener">Vue.js 완전 입문 ↗</a>
+    </div>
+  </div>
+
+  <script>
+    const { createApp, ref } = Vue;
+
+    // ── 정답 생성: 1~9에서 서로 다른 숫자 4개 뽑기 ──────────
+    // splice로 뽑은 숫자를 후보에서 제거하므로 중복이 생길 수 없다
+    function getNumbers() {
+      const candidates = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+      const picked = [];
+      for (let i = 0; i < 4; i += 1) {
+        picked.push(candidates.splice(Math.floor(Math.random() * candidates.length), 1)[0]);
+      }
+      return picked; // 예: [3, 9, 1, 5]
+    }
+
+    createApp({
+      setup() {
+        const answer = ref(getNumbers()); // 컴퓨터의 정답 (숫자 배열)
+        const tries = ref([]);            // 시도 기록 [{guess, verdict}]
+        const value = ref('');            // 입력값
+        const result = ref('숫자 4개를 예측해서 입력해 주세요!'); // 상단 안내
+        const statusClass = ref('');      // 승/패 색상
+        const warning = ref('');          // 입력 검증 안내
+        const gameOver = ref(false);      // 게임 종료 여부 (입력 잠금 + 다시하기 표시)
+        const answerInput = ref(null);    // 입력창 DOM
+
+        function onSubmit() {
+          const guess = value.value.trim();
+          warning.value = '';
+
+          // ── 입력 검증: 규칙에 맞지 않으면 기회를 쓰지 않고 되돌려 보낸다 ──
+          if (!/^[1-9]{4}$/.test(guess)) {
+            warning.value = '1~9 사이 숫자로 4자리를 입력해 주세요. (0은 없어요)';
+            return;
+          }
+          if (new Set(guess).size !== 4) { // Set에 넣어 개수가 줄면 중복이 있다는 뜻
+            warning.value = '서로 다른 숫자 4개로 입력해 주세요.';
+            return;
+          }
+          if (tries.value.some((t) => t.guess === guess)) {
+            warning.value = '이미 시도한 숫자예요. 다른 조합을 입력해 주세요.';
+            return;
+          }
+
+          // ── 판정: 스트라이크(자리까지 일치) / 볼(숫자만 일치) ──
+          const guessArray = guess.split('').map((v) => parseInt(v));
+          let strike = 0;
+          let ball = 0;
+          for (let i = 0; i < 4; i += 1) {
+            if (guessArray[i] === answer.value[i]) {
+              strike += 1;                                 // 같은 자리 같은 숫자
+            } else if (answer.value.includes(guessArray[i])) {
+              ball += 1;                                   // 자리는 다른데 숫자는 있음
+            }
+          }
+
+          if (strike === 4) {
+            // 승리: 배열 push → v-for 목록이 자동 갱신된다
+            tries.value.push({ guess, verdict: '홈런! 🎉' });
+            result.value = `홈런! ${tries.value.length}번 만에 맞혔어요!`;
+            statusClass.value = 'win';
+            gameOver.value = true;
+          } else {
+            tries.value.push({ guess, verdict: `${strike} 스트라이크, ${ball} 볼` });
+            if (tries.value.length >= 10) {
+              // 패배: 10회 모두 소진
+              result.value = `아쉬워요! 정답은 ${answer.value.join('')} 이었어요.`;
+              statusClass.value = 'lose';
+              gameOver.value = true;
+            }
+          }
+
+          value.value = '';
+          if (!gameOver.value) answerInput.value.focus();
+        }
+
+        // 다시하기: 모든 상태를 처음 값으로 되돌린다
+        function restart() {
+          answer.value = getNumbers();
+          tries.value = [];
+          value.value = '';
+          result.value = '숫자 4개를 예측해서 입력해 주세요!';
+          statusClass.value = '';
+          warning.value = '';
+          gameOver.value = false;
+        }
+
+        return { tries, value, result, statusClass, warning, gameOver, answerInput, onSubmit, restart };
+      }
+    }).mount('#app');
+  </script>
+</body>
+</html>

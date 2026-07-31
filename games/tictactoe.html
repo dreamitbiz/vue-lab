@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>틱택토 — Vue 3 실습</title>
+  <!-- Vue 3 전역 빌드 -->
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <style>
+    :root { --vue-green: #41b883; --vue-navy: #35495e; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 24px;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+      background: #f4f7f6; color: #2c3e50;
+      word-break: keep-all; overflow-wrap: break-word;
+      min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    }
+    .card {
+      background: #fff; border-radius: 16px; box-shadow: 0 4px 20px rgba(53,73,94,.12);
+      max-width: 480px; width: 100%; padding: 32px 28px; text-align: center;
+    }
+    h1 { color: var(--vue-navy); font-size: 1.5rem; margin: 0 0 4px; }
+    .subtitle { color: #7f8c9b; font-size: .9rem; margin: 0 0 20px; }
+    table { border-collapse: collapse; margin: 0 auto; }
+    td {
+      border: 2px solid #dfe8e4; width: 88px; height: 88px;
+      font-size: 2.2rem; font-weight: 800; text-align: center;
+      cursor: pointer; user-select: none; transition: background .15s;
+    }
+    td:hover { background: #f0faf6; }
+    td.o { color: var(--vue-green); }
+    td.x { color: var(--vue-navy); }
+    .status { margin-top: 16px; font-size: 1.1rem; font-weight: 700; min-height: 1.5em; }
+    .status.end { color: var(--vue-green); }
+    button {
+      margin-top: 14px; padding: 11px 26px; font-size: .95rem; font-weight: 700; cursor: pointer;
+      background: var(--vue-navy); color: #fff; border: none; border-radius: 10px;
+    }
+    button:hover { background: #2a3b4d; }
+    .links {
+      margin-top: 24px; padding-top: 16px; border-top: 1px solid #eef2f1;
+      display: flex; justify-content: space-between; font-size: .85rem;
+    }
+    .links a { color: var(--vue-green); text-decoration: none; font-weight: 600; }
+    .links a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <!--
+    ══════════════════════════════════════════════════════════
+    틱택토 — 이 게임에서 배우는 것
+    ──────────────────────────────────────────────────────────
+    1. 2차원 배열 상태 : 3×3 판을 배열의 배열로 표현하고 v-for 중첩 렌더링
+    2. Vue 3의 반응성  : board[r][c] = 'O' 직접 대입이 그대로 화면에 반영!
+                        (Vue 2에서는 this.$set이 필요했던 유명한 한계가 사라짐)
+    3. 승리 판정       : 가로 3줄·세로 3줄·대각선 2줄 검사 알고리즘
+    4. 무승부 판정     : 승자가 없는데 9칸이 다 차면 무승부
+    5. computed 안내문 : 턴/승리/무승부 상태에서 안내 문구를 자동 도출
+    ══════════════════════════════════════════════════════════
+  -->
+  <div id="app" class="card">
+    <h1>틱택토</h1>
+    <p class="subtitle">Vue 3 실습 7단계 — 2차원 배열과 승리 판정 (한 줄 3개면 승리!)</p>
+
+    <table>
+      <!-- v-for 중첩: 바깥은 행(row), 안쪽은 칸(cell) -->
+      <tr v-for="(row, rowIndex) in board" :key="rowIndex">
+        <td v-for="(cell, cellIndex) in row" :key="cellIndex"
+            :class="cell === 'O' ? 'o' : cell === 'X' ? 'x' : ''"
+            @click="onClickCell(rowIndex, cellIndex)">{{ cell }}</td>
+      </tr>
+    </table>
+
+    <!-- computed message: 게임 상태에 따라 문구가 자동으로 바뀐다 -->
+    <div class="status" :class="{ end: gameOver }">{{ message }}</div>
+
+    <button v-if="gameOver" @click="restart">다시 하기</button>
+
+    <div class="links">
+      <a href="index.html">← 게임 목록</a>
+      <a href="https://vue.dreamitbiz.com" target="_blank" rel="noopener">Vue.js 완전 입문 ↗</a>
+    </div>
+  </div>
+
+  <script>
+    const { createApp, ref, computed } = Vue;
+
+    // 빈 3×3 판을 만드는 헬퍼 (다시 하기에서도 재사용)
+    function emptyBoard() {
+      return [
+        ['', '', ''],
+        ['', '', ''],
+        ['', '', '']
+      ];
+    }
+
+    createApp({
+      setup() {
+        const board = ref(emptyBoard()); // 3×3 게임판 (2차원 배열)
+        const turn = ref('O');           // 이번에 둘 차례 ('O' 먼저)
+        const winner = ref('');          // 승자 ('O' | 'X' | '')
+        const gameOver = ref(false);     // 게임 종료 여부 (승리 또는 무승부)
+
+        // ── 승리 판정: 방금 둔 (row, col)이 만든 줄만 검사하면 충분 ──
+        function checkWin(row, col, mark) {
+          const b = board.value;
+          // 1) 방금 둔 칸의 가로줄
+          if (b[row][0] === mark && b[row][1] === mark && b[row][2] === mark) return true;
+          // 2) 방금 둔 칸의 세로줄
+          if (b[0][col] === mark && b[1][col] === mark && b[2][col] === mark) return true;
+          // 3) 좌상→우하 대각선 (대각선 위의 칸일 때만 검사)
+          if (row === col && b[0][0] === mark && b[1][1] === mark && b[2][2] === mark) return true;
+          // 4) 우상→좌하 대각선 (row + col === 2 인 칸들)
+          if (row + col === 2 && b[0][2] === mark && b[1][1] === mark && b[2][0] === mark) return true;
+          return false;
+        }
+
+        function onClickCell(row, col) {
+          // 이미 끝났거나 채워진 칸이면 무시
+          if (gameOver.value || board.value[row][col] !== '') return;
+
+          // ★ Vue 3 핵심: 2차원 배열도 인덱스로 직접 대입하면 화면에 바로 반영된다.
+          //   Vue 2에서는 this.$set(this.tableData[row], col, 'O') 가 필요했다.
+          board.value[row][col] = turn.value;
+
+          if (checkWin(row, col, turn.value)) {
+            winner.value = turn.value;
+            gameOver.value = true;
+            return;
+          }
+          // 무승부: 승자가 없는데 모든 칸이 찼다 (every 중첩으로 검사)
+          if (board.value.every((r) => r.every((cell) => cell !== ''))) {
+            gameOver.value = true; // winner는 '' 그대로 → 무승부
+            return;
+          }
+          // 다음 사람 차례로 교대
+          turn.value = turn.value === 'O' ? 'X' : 'O';
+        }
+
+        // ── computed: 게임 상태(턴·승자·종료)에서 안내문을 파생 ──
+        const message = computed(() => {
+          if (winner.value) return `${winner.value} 승리! 축하해요 🎉`;
+          if (gameOver.value) return '무승부예요! 다시 겨뤄 봐요.';
+          return `${turn.value} 차례예요. 빈칸을 눌러 주세요.`;
+        });
+
+        // 다시 하기: 판과 상태를 처음으로 되돌린다
+        function restart() {
+          board.value = emptyBoard();
+          turn.value = 'O';
+          winner.value = '';
+          gameOver.value = false;
+        }
+
+        return { board, turn, gameOver, message, onClickCell, restart };
+      }
+    }).mount('#app');
+  </script>
+</body>
+</html>
