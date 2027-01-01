@@ -49,7 +49,7 @@ const favorites = useFavoritesStore()
     <p>
       <a href="https://vue.dreamitbiz.com" target="_blank" rel="noopener noreferrer">학습사이트로 돌아가기 ↗</a>
       ·
-      <a href="https://github.com/aebonlee/vue-lab" target="_blank" rel="noopener noreferrer">소스 보기 (GitHub) ↗</a>
+      <a href="https://github.com/dreamitbiz/vue-lab" target="_blank" rel="noopener noreferrer">소스 보기 (GitHub) ↗</a>
     </p>
     <p class="copy">© 2026 이애본 (Ph.D Aebon) · DreamIT Biz — 도서 데이터는 학습용 가상 데이터입니다.</p>
   </footer>

@@ -22,7 +22,7 @@
 
 ```bash
 # 1) 받기
-git clone https://github.com/aebonlee/vue-lab.git
+git clone https://github.com/dreamitbiz/vue-lab.git
 cd vue-lab
 
 # 2) 의존성 설치 (Node.js LTS 필요)
@@ -36,7 +36,7 @@ npm run build
 ```
 
 설치 없이 브라우저에서 바로 열어 보려면 **StackBlitz**를 쓰세요:
-https://stackblitz.com/github/aebonlee/vue-lab
+https://stackblitz.com/github/dreamitbiz/vue-lab
 
 ## 실습 게임 완성본 7종 (games/)
 
